@@ -1,7 +1,9 @@
 import React, { useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { TimetableEntry, TimetablePeriod, DutyScheduleItem } from '../types';
-import { compressImageFileToDataUrl, compressMultipleImageFiles } from '../utils/imageUtils';
+import { compressMultipleImageFilesToDataUrls } from '../utils/imageUtils';
+import { isCloudMediaUrl, resolveCloudMediaUrl } from '../services/cloudMediaService';
+import { resolveApiEndpoint } from '../utils/aiClient';
 import {
   Calendar,
   Clock,
@@ -301,6 +303,8 @@ export const TimetableView: React.FC = () => {
   const [ocrImages, setOcrImages] = useState<string[]>([]);
   const [isAnalyzingOcr, setIsAnalyzingOcr] = useState(false);
   const [ocrError, setOcrError] = useState<string | null>(null);
+  const [isOcrStaticHostError, setIsOcrStaticHostError] = useState(false);
+  const [zoomedOcrImage, setZoomedOcrImage] = useState<string | null>(null);
   const [isDraggingOcr, setIsDraggingOcr] = useState(false);
   const [ocrPreviewTimetable, setOcrPreviewTimetable] = useState<TimetableEntry[] | null>(null);
   const [ocrNote, setOcrNote] = useState<string>('');
@@ -312,17 +316,54 @@ export const TimetableView: React.FC = () => {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const handleOpenManualEditFromOcrImage = () => {
+    const standardDays = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu'];
+    const cloned: TimetableEntry[] = standardDays.map((dayName) => {
+      const existing = (timetable || []).find((d) => d.day === dayName);
+      return {
+        day: dayName,
+        periods: existing ? JSON.parse(JSON.stringify(existing.periods || [])) : [],
+      };
+    });
+    setOcrPreviewTimetable(cloned);
+    setOcrActivePreviewDay('Thứ Hai');
+    setOcrNote(
+      'Đang mở bảng chỉnh sửa nhanh theo ảnh Thời khóa biểu phía trên. Bấm vào ảnh để phóng to, điều chỉnh các tiết học rồi bấm "Áp dụng Thời khóa biểu mới".'
+    );
+    setOcrError(null);
+    setIsOcrStaticHostError(false);
+  };
+
   const runTimetableOcrAnalysis = async (imagesToAnalyze: string[]) => {
     if (!imagesToAnalyze || imagesToAnalyze.length === 0) return;
     setIsAnalyzingOcr(true);
     setOcrError(null);
+    setIsOcrStaticHostError(false);
     try {
-      const res = await fetch('/api/ai/timetable-ocr', {
+      // Ensure every image sent to Gemini Vision is a valid base64 data URL (never raw fsmedia://)
+      const resolvedImages: string[] = [];
+      for (const img of imagesToAnalyze) {
+        if (!img) continue;
+        if (isCloudMediaUrl(img)) {
+          const resolved = await resolveCloudMediaUrl(img);
+          if (resolved && resolved.startsWith('data:')) {
+            resolvedImages.push(resolved);
+          }
+        } else {
+          resolvedImages.push(img);
+        }
+      }
+
+      if (resolvedImages.length === 0) {
+        throw new Error('Không có dữ liệu ảnh hợp lệ để phân tích. Vui lòng chọn lại ảnh TKB (JPG/PNG).');
+      }
+
+      const res = await fetch(resolveApiEndpoint('/api/ai/timetable-ocr'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          images: imagesToAnalyze,
-          imageBase64: imagesToAnalyze[0],
+          images: resolvedImages,
+          imageBase64: resolvedImages[0],
         }),
       });
 
@@ -331,6 +372,12 @@ export const TimetableView: React.FC = () => {
       try {
         json = rawText ? JSON.parse(rawText) : null;
       } catch {
+        if (res.status === 405 || res.status === 404) {
+          setIsOcrStaticHostError(true);
+          throw new Error(
+            `Trang web tĩnh hiện tại (như GitHub Pages) không có máy chủ Backend để chạy AI đọc ảnh tự động (HTTP ${res.status}). Vui lòng mở ứng dụng trên máy chủ AI Studio / Cloud Run để AI tự động nhận diện, hoặc bấm "Sửa nhanh theo ảnh trên" ngay bên dưới.`
+          );
+        }
         throw new Error(`Máy chủ trả về phản hồi không hợp lệ (HTTP ${res.status}).`);
       }
 
@@ -344,7 +391,7 @@ export const TimetableView: React.FC = () => {
         setOcrPreviewTimetable(json.data.timetable);
         setOcrNote(
           json.data.note ||
-            `AI đã trích xuất thời khóa biểu từ ${imagesToAnalyze.length} hình ảnh. GVCN có thể kiểm tra, chỉnh sửa trực tiếp trước khi áp dụng.`
+            `AI đã trích xuất thời khóa biểu từ ${resolvedImages.length} hình ảnh. GVCN có thể kiểm tra, chỉnh sửa trực tiếp trước khi áp dụng.`
         );
         const firstDayWithPeriods =
           json.data.timetable.find((d: any) => Array.isArray(d.periods) && d.periods.length > 0)
@@ -369,9 +416,10 @@ export const TimetableView: React.FC = () => {
   const processOcrImageFiles = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return;
     setOcrError(null);
+    setIsOcrStaticHostError(false);
     try {
-      // Higher resolution (1800px) keeps small text inside timetable grids crisp for Gemini Vision
-      const compressedList = await compressMultipleImageFiles(files, 1800, 0.88);
+      // Compress strictly to crisp local base64 data URLs (1600px) for instant preview & Gemini Vision OCR
+      const compressedList = await compressMultipleImageFilesToDataUrls(files, 1600, 0.85);
       if (compressedList.length > 0) {
         const nextImages = [...ocrImages, ...compressedList].slice(0, 6);
         setOcrImages(nextImages);
@@ -2962,13 +3010,18 @@ export const TimetableView: React.FC = () => {
                       {ocrImages.map((imgUrl, idx) => (
                         <div
                           key={idx}
-                          className="relative rounded-xl overflow-hidden border border-indigo-200 bg-white h-28 flex items-center justify-center group"
+                          className="relative rounded-xl overflow-hidden border border-indigo-200 bg-white h-32 flex items-center justify-center group"
                         >
                           <img
                             src={imgUrl}
                             alt={`Ảnh TKB ${idx + 1}`}
-                            className="w-full h-full object-contain"
+                            onClick={() => setZoomedOcrImage(imgUrl)}
+                            className="w-full h-full object-contain cursor-zoom-in"
+                            title="Bấm để phóng to ảnh TKB"
                           />
+                          <span className="pointer-events-none absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-bold">
+                            Ảnh {idx + 1} • Chạm để phóng to
+                          </span>
                           <button
                             type="button"
                             onClick={() => {
@@ -3000,21 +3053,61 @@ export const TimetableView: React.FC = () => {
                 )}
 
                 {ocrError && !isAnalyzingOcr && (
-                  <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-red-900">
-                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                    <div className="flex-1 space-y-1">
-                      <div className="font-bold text-xs">Không thể trích xuất TKB từ ảnh</div>
-                      <div className="text-[11px] text-red-700">{ocrError}</div>
+                  <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 space-y-2.5 text-red-900">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                      <div className="flex-1 space-y-1">
+                        <div className="font-bold text-xs">
+                          {isOcrStaticHostError
+                            ? 'Máy chủ tĩnh chưa hỗ trợ AI đọc ảnh tự động (HTTP 405)'
+                            : 'Không thể trích xuất TKB từ ảnh'}
+                        </div>
+                        <div className="text-[11px] text-red-700 leading-relaxed">{ocrError}</div>
+                      </div>
                     </div>
                     {ocrImages.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 pl-6">
+                        <button
+                          type="button"
+                          onClick={handleAnalyzeTimetableImage}
+                          className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Thử lại
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenManualEditFromOcrImage}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer flex items-center gap-1"
+                        >
+                          <Edit2 className="w-3 h-3" /> Sửa nhanh theo ảnh trên
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {zoomedOcrImage && (
+                  <div
+                    className="fixed inset-0 z-[100] bg-black/85 flex items-center justify-center p-4"
+                    onClick={() => setZoomedOcrImage(null)}
+                  >
+                    <div
+                      className="relative max-w-4xl w-full max-h-[90vh] flex flex-col items-center"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
                         type="button"
-                        onClick={handleAnalyzeTimetableImage}
-                        className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                        onClick={() => setZoomedOcrImage(null)}
+                        className="self-end mb-2 px-3 py-1.5 rounded-xl bg-white/95 text-slate-900 font-bold text-xs flex items-center gap-1 cursor-pointer shadow-lg"
                       >
-                        Thử lại
+                        <X className="w-4 h-4" /> Đóng ảnh phóng to
                       </button>
-                    )}
+                      <img
+                        src={zoomedOcrImage}
+                        alt="Ảnh Thời khóa biểu phóng to"
+                        className="max-w-full max-h-[82vh] object-contain rounded-xl bg-white shadow-2xl"
+                      />
+                    </div>
                   </div>
                 )}
               </div>

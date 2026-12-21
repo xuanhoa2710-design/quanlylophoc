@@ -3,12 +3,11 @@ import { useApp } from '../context/AppContext';
 import { Announcement } from '../types';
 import { formatDateTimeVN } from '../utils/timeUtils';
 import {
-  compressImageFileToDataUrl,
   compressMultipleImageFiles,
   uploadMultipleVideoFiles,
-  getEmbedVideoInfo,
 } from '../utils/imageUtils';
 import { CloudImage } from './CloudImage';
+import { VideoClipPlayer } from './VideoClipPlayer';
 import {
   Bell,
   Plus,
@@ -87,6 +86,12 @@ export const AnnouncementsView: React.FC = () => {
   const [isUploadingEditVideo, setIsUploadingEditVideo] = useState(false);
   const editVideoInputRef = useRef<HTMLInputElement>(null);
 
+  // Upload progress & inline error feedback + cloud saving state
+  const [imgUploadProgress, setImgUploadProgress] = useState<{ done: number; total: number } | null>(null);
+  const [videoUploadProgress, setVideoUploadProgress] = useState<{ current: number; total: number; percent: number } | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isSavingAnnouncement, setIsSavingAnnouncement] = useState(false);
+
   // Lightbox viewer for multi-image gallery
   const [lightboxState, setLightboxState] = useState<{
     images: string[];
@@ -147,23 +152,48 @@ export const AnnouncementsView: React.FC = () => {
   ) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    setUploadError(null);
+    setImgUploadProgress({ done: 0, total: files.length });
     try {
       if (mode === 'create') {
         setIsUploadingCreateImg(true);
-        const compressedList = await compressMultipleImageFiles(files, 1080, 0.78);
-        setImageUrls((prev) => [...prev, ...compressedList].slice(0, 12));
+        const compressedList = await compressMultipleImageFiles(
+          files,
+          1080,
+          0.78,
+          (done, total) => setImgUploadProgress({ done, total })
+        );
+        if (compressedList.length === 0) {
+          setUploadError('Không thể đọc hoặc tải ảnh lên. Vui lòng thử ảnh JPG, PNG hoặc WEBP.');
+        } else {
+          setImageUrls((prev) => [...prev, ...compressedList].slice(0, 12));
+          showToast(`Đã tải lên ${compressedList.length} hình ảnh!`);
+        }
         setIsUploadingCreateImg(false);
       } else {
         setIsUploadingEditImg(true);
-        const compressedList = await compressMultipleImageFiles(files, 1080, 0.78);
-        setEditImageUrls((prev) => [...prev, ...compressedList].slice(0, 12));
+        const compressedList = await compressMultipleImageFiles(
+          files,
+          1080,
+          0.78,
+          (done, total) => setImgUploadProgress({ done, total })
+        );
+        if (compressedList.length === 0) {
+          setUploadError('Không thể đọc hoặc tải ảnh lên. Vui lòng thử ảnh JPG, PNG hoặc WEBP.');
+        } else {
+          setEditImageUrls((prev) => [...prev, ...compressedList].slice(0, 12));
+          showToast(`Đã thêm ${compressedList.length} hình ảnh!`);
+        }
         setIsUploadingEditImg(false);
       }
     } catch (err: any) {
-      showToast(err?.message || 'Không thể xử lý ảnh tải lên.');
+      const msg = err?.message || 'Không thể xử lý ảnh tải lên.';
+      setUploadError(msg);
+      showToast(msg);
       setIsUploadingCreateImg(false);
       setIsUploadingEditImg(false);
     } finally {
+      setImgUploadProgress(null);
       e.target.value = '';
     }
   };
@@ -174,25 +204,42 @@ export const AnnouncementsView: React.FC = () => {
   ) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    setUploadError(null);
+    setVideoUploadProgress({ current: 1, total: files.length, percent: 0 });
     try {
       if (mode === 'create') {
         setIsUploadingCreateVideo(true);
-        const uploadedList = await uploadMultipleVideoFiles(files, 35);
-        setVideoUrls((prev) => [...prev, ...uploadedList].slice(0, 6));
+        const uploadedList = await uploadMultipleVideoFiles(files, 35, (info) =>
+          setVideoUploadProgress({ current: info.current, total: info.total, percent: info.percent })
+        );
+        if (uploadedList.length === 0) {
+          setUploadError('Không thể tải clip lên. Vui lòng thử lại hoặc dán link YouTube / Google Drive.');
+        } else {
+          setVideoUrls((prev) => [...prev, ...uploadedList].slice(0, 6));
+          showToast(`Đã tải lên ${uploadedList.length} video clip thành công!`);
+        }
         setIsUploadingCreateVideo(false);
-        showToast(`Đã tải lên ${uploadedList.length} video clip thành công!`);
       } else {
         setIsUploadingEditVideo(true);
-        const uploadedList = await uploadMultipleVideoFiles(files, 35);
-        setEditVideoUrls((prev) => [...prev, ...uploadedList].slice(0, 6));
+        const uploadedList = await uploadMultipleVideoFiles(files, 35, (info) =>
+          setVideoUploadProgress({ current: info.current, total: info.total, percent: info.percent })
+        );
+        if (uploadedList.length === 0) {
+          setUploadError('Không thể tải clip lên. Vui lòng thử lại hoặc dán link YouTube / Google Drive.');
+        } else {
+          setEditVideoUrls((prev) => [...prev, ...uploadedList].slice(0, 6));
+          showToast(`Đã tải lên ${uploadedList.length} video clip thành công!`);
+        }
         setIsUploadingEditVideo(false);
-        showToast(`Đã tải lên ${uploadedList.length} video clip thành công!`);
       }
     } catch (err: any) {
-      showToast(err?.message || 'Không thể tải video clip lên.');
+      const msg = err?.message || 'Không thể tải video clip lên. Vui lòng chọn clip ≤ 35MB hoặc dán link YouTube / Drive.';
+      setUploadError(msg);
+      showToast(msg);
       setIsUploadingCreateVideo(false);
       setIsUploadingEditVideo(false);
     } finally {
+      setVideoUploadProgress(null);
       e.target.value = '';
     }
   };
@@ -202,6 +249,7 @@ export const AnnouncementsView: React.FC = () => {
       showToast('Chỉ GVCN và Ban cán sự lớp mới có quyền chỉnh sửa thông báo!');
       return;
     }
+    setUploadError(null);
     setEditingAnnouncement(ann);
     setEditTitle(ann.title);
     setTypeEdit(ann.type);
@@ -214,9 +262,9 @@ export const AnnouncementsView: React.FC = () => {
     setEditCustomVideoUrlInput('');
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAllowedToPost || !editingAnnouncement) return;
+    if (!isAllowedToPost || !editingAnnouncement || isSavingAnnouncement) return;
     if (!editTitle.trim() || !editContent.trim()) {
       showToast('Vui lòng điền đầy đủ tiêu đề và nội dung thông báo!');
       return;
@@ -232,25 +280,42 @@ export const AnnouncementsView: React.FC = () => {
       finalEditVideos.push(editCustomVideoUrlInput.trim());
     }
 
-    updateAnnouncement(editingAnnouncement.id, {
-      title: editTitle.trim(),
-      type: editType,
-      targetAudience: editTargetAudience,
-      content: editContent.trim(),
-      isPinned: editIsPinned,
-      imageUrl: finalEditImages[0] || undefined,
-      imageUrls: finalEditImages.length > 0 ? finalEditImages : undefined,
-      videoUrl: finalEditVideos[0] || undefined,
-      videoUrls: finalEditVideos.length > 0 ? finalEditVideos : undefined,
-    });
+    setIsSavingAnnouncement(true);
+    setUploadError(null);
+    try {
+      const res = await updateAnnouncement(editingAnnouncement.id, {
+        title: editTitle.trim(),
+        type: editType,
+        targetAudience: editTargetAudience,
+        content: editContent.trim(),
+        isPinned: editIsPinned,
+        imageUrl: finalEditImages[0] || undefined,
+        imageUrls: finalEditImages.length > 0 ? finalEditImages : undefined,
+        videoUrl: finalEditVideos[0] || undefined,
+        videoUrls: finalEditVideos.length > 0 ? finalEditVideos : undefined,
+      });
 
-    setEditingAnnouncement(null);
-    showToast('Đã lưu thay đổi thông báo thành công!');
+      if (!res.savedToCloud) {
+        setUploadError(
+          res.error || 'Đã lưu tạm trên máy nhưng chưa đồng bộ được lên đám mây. Vui lòng kiểm tra mạng và bấm Lưu lại.'
+        );
+        return;
+      }
+
+      setEditingAnnouncement(null);
+      showToast(
+        finalEditImages.length > 0 || finalEditVideos.length > 0
+          ? `Đã lưu thay đổi (${finalEditImages.length} ảnh, ${finalEditVideos.length} clip) lên đám mây!`
+          : 'Đã lưu thay đổi thông báo thành công!'
+      );
+    } finally {
+      setIsSavingAnnouncement(false);
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!isAllowedToPost || !deletingAnnouncement) return;
-    deleteAnnouncement(deletingAnnouncement.id);
+    await deleteAnnouncement(deletingAnnouncement.id);
     showToast(`Đã xóa thông báo "${deletingAnnouncement.title}"!`);
     setDeletingAnnouncement(null);
   };
@@ -353,13 +418,10 @@ export const AnnouncementsView: React.FC = () => {
     setContent(tmpl.content);
   };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAllowedToPost) {
-      showToast('Chỉ GVCN và Ban cán sự lớp mới có quyền đăng thông báo!');
-      return;
-    }
-    if (!title || !content) return;
+    if (!isAllowedToPost || isSavingAnnouncement) return;
+    if (!title.trim() || !content.trim()) return;
 
     const authorName =
       role === 'teacher'
@@ -380,29 +442,46 @@ export const AnnouncementsView: React.FC = () => {
       finalCreateVideos.push(customVideoUrlInput.trim());
     }
 
-    addAnnouncement({
-      title,
-      type: targetAudience === 'cadre' ? 'cadre' : type,
-      targetAudience,
-      content,
-      author: authorName,
-      role: authorRole,
-      isPinned: targetAudience === 'cadre' ? true : isPinned,
-      imageUrl: finalCreateImages[0] || undefined,
-      imageUrls: finalCreateImages.length > 0 ? finalCreateImages : undefined,
-      videoUrl: finalCreateVideos[0] || undefined,
-      videoUrls: finalCreateVideos.length > 0 ? finalCreateVideos : undefined,
-    });
+    setIsSavingAnnouncement(true);
+    setUploadError(null);
+    try {
+      const res = await addAnnouncement({
+        title: title.trim(),
+        type: targetAudience === 'cadre' ? 'cadre' : type,
+        targetAudience,
+        content: content.trim(),
+        author: authorName,
+        role: authorRole,
+        isPinned: targetAudience === 'cadre' ? true : isPinned,
+        imageUrl: finalCreateImages[0] || undefined,
+        imageUrls: finalCreateImages.length > 0 ? finalCreateImages : undefined,
+        videoUrl: finalCreateVideos[0] || undefined,
+        videoUrls: finalCreateVideos.length > 0 ? finalCreateVideos : undefined,
+      });
 
-    setTitle('');
-    setContent('');
-    setImageUrls([]);
-    setCustomImageUrlInput('');
-    setVideoUrls([]);
-    setCustomVideoUrlInput('');
-    setTargetAudience('all');
-    setShowCreateModal(false);
-    showToast('Đã phát hành thông báo mới lên bảng tin 12A7!');
+      if (!res.savedToCloud) {
+        setUploadError(
+          res.error || 'Đã lưu tạm trên máy nhưng chưa đồng bộ được lên đám mây. Vui lòng kiểm tra mạng và thử lại.'
+        );
+        return;
+      }
+
+      setTitle('');
+      setContent('');
+      setImageUrls([]);
+      setCustomImageUrlInput('');
+      setVideoUrls([]);
+      setCustomVideoUrlInput('');
+      setTargetAudience('all');
+      setShowCreateModal(false);
+      showToast(
+        finalCreateImages.length > 0 || finalCreateVideos.length > 0
+          ? `Đã phát hành thông báo (${finalCreateImages.length} ảnh, ${finalCreateVideos.length} clip) lên bảng tin 12A7!`
+          : 'Đã phát hành thông báo mới lên bảng tin 12A7!'
+      );
+    } finally {
+      setIsSavingAnnouncement(false);
+    }
   };
 
   return (
@@ -712,33 +791,15 @@ export const AnnouncementsView: React.FC = () => {
                           : 'grid-cols-1 sm:grid-cols-2'
                       }`}
                     >
-                      {annVideos.map((vidSrc, vidIdx) => {
-                        const embedInfo = getEmbedVideoInfo(vidSrc);
-                        return (
-                          <div
-                            key={vidIdx}
-                            className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-950 shadow-xs"
-                          >
-                            {embedInfo.type === 'youtube' || embedInfo.type === 'drive' ? (
-                              <iframe
-                                src={embedInfo.embedUrl}
-                                title={`${ann.title} - clip ${vidIdx + 1}`}
-                                className="w-full aspect-video border-0"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                allowFullScreen
-                              />
-                            ) : (
-                              <video
-                                src={embedInfo.embedUrl}
-                                controls
-                                playsInline
-                                preload="metadata"
-                                className="w-full max-h-96 object-contain bg-slate-950"
-                              />
-                            )}
-                          </div>
-                        );
-                      })}
+                      {annVideos.map((vidSrc, vidIdx) => (
+                        <VideoClipPlayer
+                          key={vidIdx}
+                          url={vidSrc}
+                          title={`${ann.title} - clip ${vidIdx + 1}`}
+                          className="rounded-2xl border border-slate-200 shadow-xs"
+                          videoClassName="w-full max-h-96 object-contain bg-slate-950"
+                        />
+                      ))}
                     </div>
                   </div>
                 );
@@ -983,7 +1044,9 @@ export const AnnouncementsView: React.FC = () => {
                   >
                     <Upload className="w-4 h-4 shrink-0" />
                     <span>
-                      {isUploadingCreateImg
+                      {isUploadingCreateImg && imgUploadProgress
+                        ? `Đang tải ${imgUploadProgress.done}/${imgUploadProgress.total} ảnh...`
+                        : isUploadingCreateImg
                         ? 'Đang xử lý ảnh...'
                         : '+ Chọn 1 hoặc nhiều ảnh từ Máy / ĐT'}
                     </span>
@@ -1075,7 +1138,9 @@ export const AnnouncementsView: React.FC = () => {
                   >
                     <Video className="w-4 h-4 shrink-0" />
                     <span>
-                      {isUploadingCreateVideo
+                      {isUploadingCreateVideo && videoUploadProgress
+                        ? `Đang tải clip ${videoUploadProgress.current}/${videoUploadProgress.total} (${videoUploadProgress.percent}%)`
+                        : isUploadingCreateVideo
                         ? 'Đang tải clip lên...'
                         : '+ Tải clip từ Máy tính / Điện thoại'}
                     </span>
@@ -1104,47 +1169,53 @@ export const AnnouncementsView: React.FC = () => {
                   </div>
                 </div>
 
+                {isUploadingCreateVideo && videoUploadProgress && (
+                  <div className="w-full bg-indigo-100 rounded-full h-2 overflow-hidden">
+                    <div
+                      className="bg-indigo-600 h-full transition-all duration-200"
+                      style={{ width: `${Math.max(6, videoUploadProgress.percent)}%` }}
+                    />
+                  </div>
+                )}
+
+                <p className="text-[11px] text-slate-500">
+                  Hỗ trợ tệp video (.mp4, .mov, .webm tối đa 35MB/clip) hoặc dán link YouTube, Google Drive.
+                </p>
+
                 {videoUrls.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                    {videoUrls.map((vUrl, idx) => {
-                      const info = getEmbedVideoInfo(vUrl);
-                      return (
-                        <div
-                          key={idx}
-                          className="relative rounded-xl overflow-hidden border border-indigo-200 bg-slate-950"
+                    {videoUrls.map((vUrl, idx) => (
+                      <div
+                        key={idx}
+                        className="relative rounded-xl overflow-hidden border border-indigo-200 bg-slate-950"
+                      >
+                        <VideoClipPlayer
+                          url={vUrl}
+                          title={`Clip ${idx + 1}`}
+                          iframeClassName="w-full h-36 border-0"
+                          videoClassName="w-full h-36 object-contain bg-slate-950"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVideoUrls((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[10px] font-bold flex items-center gap-1"
                         >
-                          {info.type === 'youtube' || info.type === 'drive' ? (
-                            <iframe
-                              src={info.embedUrl}
-                              title={`Clip ${idx + 1}`}
-                              className="w-full h-36 border-0"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                              allowFullScreen
-                            />
-                          ) : (
-                            <video
-                              src={info.embedUrl}
-                              controls
-                              playsInline
-                              preload="metadata"
-                              className="w-full h-36 object-contain bg-slate-950"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setVideoUrls((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[10px] font-bold flex items-center gap-1"
-                          >
-                            <X className="w-3 h-3" /> Xóa
-                          </button>
-                        </div>
-                      );
-                    })}
+                          <X className="w-3 h-3" /> Xóa
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
+
+              {uploadError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <span>{uploadError}</span>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-4 pt-1">
                 <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-700">
@@ -1178,13 +1249,15 @@ export const AnnouncementsView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className={`px-5 py-2 rounded-xl text-white font-bold shadow-md flex items-center gap-1.5 ${
+                  disabled={isUploadingCreateImg || isUploadingCreateVideo || isSavingAnnouncement}
+                  className={`px-5 py-2 rounded-xl text-white font-bold shadow-md flex items-center gap-1.5 disabled:opacity-60 ${
                     targetAudience === 'cadre'
                       ? 'bg-amber-600 hover:bg-amber-700'
                       : 'bg-blue-600 hover:bg-blue-700'
                   }`}
                 >
-                  <Send className="w-3.5 h-3.5" /> Phát hành thông báo
+                  <Send className="w-3.5 h-3.5" />
+                  {isSavingAnnouncement ? 'Đang lưu đám mây...' : 'Phát hành thông báo'}
                 </button>
               </div>
             </form>
@@ -1329,7 +1402,11 @@ export const AnnouncementsView: React.FC = () => {
                   >
                     <Upload className="w-4 h-4 shrink-0" />
                     <span>
-                      {isUploadingEditImg ? 'Đang tải ảnh...' : '+ Thêm nhiều ảnh từ Máy / ĐT'}
+                      {isUploadingEditImg && imgUploadProgress
+                        ? `Đang tải ${imgUploadProgress.done}/${imgUploadProgress.total} ảnh...`
+                        : isUploadingEditImg
+                        ? 'Đang tải ảnh...'
+                        : '+ Thêm nhiều ảnh từ Máy / ĐT'}
                     </span>
                   </button>
 
@@ -1419,7 +1496,9 @@ export const AnnouncementsView: React.FC = () => {
                   >
                     <Video className="w-4 h-4 shrink-0" />
                     <span>
-                      {isUploadingEditVideo
+                      {isUploadingEditVideo && videoUploadProgress
+                        ? `Đang tải clip ${videoUploadProgress.current}/${videoUploadProgress.total} (${videoUploadProgress.percent}%)`
+                        : isUploadingEditVideo
                         ? 'Đang tải clip...'
                         : '+ Tải thêm clip từ Máy / ĐT'}
                     </span>
@@ -1448,47 +1527,49 @@ export const AnnouncementsView: React.FC = () => {
                   </div>
                 </div>
 
+                {isUploadingEditVideo && videoUploadProgress && (
+                  <div className="w-full bg-indigo-100 rounded-full h-2 overflow-hidden">
+                    <div
+                      className="bg-indigo-600 h-full transition-all duration-200"
+                      style={{ width: `${Math.max(6, videoUploadProgress.percent)}%` }}
+                    />
+                  </div>
+                )}
+
                 {editVideoUrls.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                    {editVideoUrls.map((vUrl, idx) => {
-                      const info = getEmbedVideoInfo(vUrl);
-                      return (
-                        <div
-                          key={idx}
-                          className="relative rounded-xl overflow-hidden border border-indigo-200 bg-slate-950"
+                    {editVideoUrls.map((vUrl, idx) => (
+                      <div
+                        key={idx}
+                        className="relative rounded-xl overflow-hidden border border-indigo-200 bg-slate-950"
+                      >
+                        <VideoClipPlayer
+                          url={vUrl}
+                          title={`Clip ${idx + 1}`}
+                          iframeClassName="w-full h-36 border-0"
+                          videoClassName="w-full h-36 object-contain bg-slate-950"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditVideoUrls((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[10px] font-bold flex items-center gap-1"
                         >
-                          {info.type === 'youtube' || info.type === 'drive' ? (
-                            <iframe
-                              src={info.embedUrl}
-                              title={`Clip ${idx + 1}`}
-                              className="w-full h-36 border-0"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                              allowFullScreen
-                            />
-                          ) : (
-                            <video
-                              src={info.embedUrl}
-                              controls
-                              playsInline
-                              preload="metadata"
-                              className="w-full h-36 object-contain bg-slate-950"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditVideoUrls((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[10px] font-bold flex items-center gap-1"
-                          >
-                            <X className="w-3 h-3" /> Xóa
-                          </button>
-                        </div>
-                      );
-                    })}
+                          <X className="w-3 h-3" /> Xóa
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
+
+              {uploadError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <span>{uploadError}</span>
+                </div>
+              )}
 
               <div className="pt-1">
                 <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-700">
@@ -1512,9 +1593,11 @@ export const AnnouncementsView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md flex items-center gap-1.5"
+                  disabled={isUploadingEditImg || isUploadingEditVideo || isSavingAnnouncement}
+                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold shadow-md flex items-center gap-1.5"
                 >
-                  <Save className="w-3.5 h-3.5" /> Lưu Thay Đổi
+                  <Save className="w-3.5 h-3.5" />
+                  {isSavingAnnouncement ? 'Đang lưu đám mây...' : 'Lưu Thay Đổi'}
                 </button>
               </div>
             </form>

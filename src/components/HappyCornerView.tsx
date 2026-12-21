@@ -3,13 +3,12 @@ import { useApp } from '../context/AppContext';
 import { HappyPost } from '../types';
 import { getVietnamDateParts, formatDateTimeVN } from '../utils/timeUtils';
 import {
-  compressImageFileToDataUrl,
   compressMultipleImageFiles,
   uploadMultipleVideoFiles,
-  getEmbedVideoInfo,
   parseStudentBirthday,
 } from '../utils/imageUtils';
 import { CloudImage } from './CloudImage';
+import { VideoClipPlayer } from './VideoClipPlayer';
 import {
   Heart,
   Cake,
@@ -75,6 +74,7 @@ export const HappyCornerView: React.FC = () => {
   const [videoUrls, setVideoUrls] = useState<string[]>([]);
   const [customVideoUrlInput, setCustomVideoUrlInput] = useState('');
   const [isUploadingCreateVideo, setIsUploadingCreateVideo] = useState(false);
+  const [videoUploadProgress, setVideoUploadProgress] = useState<{ current: number; total: number; percent: number } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [postSavedToast, setPostSavedToast] = useState<string | null>(null);
   const [isSavingPost, setIsSavingPost] = useState(false);
@@ -206,24 +206,30 @@ export const HappyCornerView: React.FC = () => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     setUploadError(null);
+    setVideoUploadProgress({ current: 1, total: files.length, percent: 0 });
 
     try {
       if (mode === 'create') {
         setIsUploadingCreateVideo(true);
-        const uploadedList = await uploadMultipleVideoFiles(files, 35);
+        const uploadedList = await uploadMultipleVideoFiles(files, 35, (info) =>
+          setVideoUploadProgress({ current: info.current, total: info.total, percent: info.percent })
+        );
         setVideoUrls((prev) => [...prev, ...uploadedList].slice(0, 4));
         setIsUploadingCreateVideo(false);
       } else {
         setIsUploadingEditVideo(true);
-        const uploadedList = await uploadMultipleVideoFiles(files, 35);
+        const uploadedList = await uploadMultipleVideoFiles(files, 35, (info) =>
+          setVideoUploadProgress({ current: info.current, total: info.total, percent: info.percent })
+        );
         setEditVideoUrls((prev) => [...prev, ...uploadedList].slice(0, 4));
         setIsUploadingEditVideo(false);
       }
     } catch (err: any) {
-      setUploadError(err?.message || 'Không thể tải video lên. Vui lòng chọn clip ≤ 35MB.');
+      setUploadError(err?.message || 'Không thể tải video lên. Vui lòng chọn clip ≤ 35MB hoặc dán link YouTube / Drive.');
       setIsUploadingCreateVideo(false);
       setIsUploadingEditVideo(false);
     } finally {
+      setVideoUploadProgress(null);
       e.target.value = '';
     }
   };
@@ -281,8 +287,8 @@ export const HappyCornerView: React.FC = () => {
       setUploadError(null);
       setShowAddModal(false);
       setPostSavedToast(
-        finalCreateImages.length > 0
-          ? `Đã đăng bài và lưu vĩnh viễn ${finalCreateImages.length} ảnh lên đám mây Góc Hạnh Phúc!`
+        finalCreateImages.length > 0 || finalCreateVideos.length > 0
+          ? `Đã đăng bài (${finalCreateImages.length} ảnh, ${finalCreateVideos.length} clip) lên Góc Hạnh Phúc 12A7!`
           : 'Đã đăng bài và lưu vĩnh viễn lên Góc Hạnh Phúc 12A7!'
       );
       setTimeout(() => setPostSavedToast(null), 5000);
@@ -760,33 +766,15 @@ export const HappyCornerView: React.FC = () => {
                           <span>Video clip kỷ niệm ({postVideos.length} clip)</span>
                         </div>
                         <div className="grid grid-cols-1 gap-2.5">
-                          {postVideos.map((vidUrl, vidIdx) => {
-                            const info = getEmbedVideoInfo(vidUrl);
-                            return (
-                              <div
-                                key={vidIdx}
-                                className="rounded-2xl overflow-hidden border border-slate-200 bg-black shadow-xs"
-                              >
-                                {info.type === 'youtube' || info.type === 'drive' ? (
-                                  <iframe
-                                    src={info.embedUrl}
-                                    title={`${post.title} - video ${vidIdx + 1}`}
-                                    className="w-full aspect-video border-0"
-                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                    allowFullScreen
-                                  />
-                                ) : (
-                                  <video
-                                    src={info.embedUrl}
-                                    controls
-                                    playsInline
-                                    preload="metadata"
-                                    className="w-full max-h-80 object-contain bg-black"
-                                  />
-                                )}
-                              </div>
-                            );
-                          })}
+                          {postVideos.map((vidUrl, vidIdx) => (
+                            <VideoClipPlayer
+                              key={vidIdx}
+                              url={vidUrl}
+                              title={`${post.title} - video ${vidIdx + 1}`}
+                              className="rounded-2xl border border-slate-200 shadow-xs"
+                              videoClassName="w-full max-h-80 object-contain bg-black"
+                            />
+                          ))}
                         </div>
                       </div>
                     );
@@ -1068,7 +1056,9 @@ export const HappyCornerView: React.FC = () => {
                   >
                     <Video className="w-4 h-4 shrink-0" />
                     <span>
-                      {isUploadingCreateVideo
+                      {isUploadingCreateVideo && videoUploadProgress
+                        ? `Đang tải clip ${videoUploadProgress.current}/${videoUploadProgress.total} (${videoUploadProgress.percent}%)`
+                        : isUploadingCreateVideo
                         ? 'Đang tải clip lên...'
                         : '+ Tải clip từ Máy tính / Điện thoại'}
                     </span>
@@ -1097,48 +1087,42 @@ export const HappyCornerView: React.FC = () => {
                   </div>
                 </div>
 
+                {isUploadingCreateVideo && videoUploadProgress && (
+                  <div className="w-full bg-purple-100 rounded-full h-2 overflow-hidden">
+                    <div
+                      className="bg-purple-600 h-full transition-all duration-200"
+                      style={{ width: `${Math.max(6, videoUploadProgress.percent)}%` }}
+                    />
+                  </div>
+                )}
+
                 <p className="text-[11px] text-slate-500">
                   Hỗ trợ tải trực tiếp tệp video (.mp4, .mov, .webm tối đa 35MB/clip) hoặc dán link YouTube, Google Drive.
                 </p>
 
                 {videoUrls.length > 0 && (
                   <div className="grid grid-cols-1 gap-2.5 pt-1">
-                    {videoUrls.map((vidUrl, idx) => {
-                      const info = getEmbedVideoInfo(vidUrl);
-                      return (
-                        <div
-                          key={idx}
-                          className="relative rounded-2xl overflow-hidden border border-purple-200 bg-black"
+                    {videoUrls.map((vidUrl, idx) => (
+                      <div
+                        key={idx}
+                        className="relative rounded-2xl overflow-hidden border border-purple-200 bg-black"
+                      >
+                        <VideoClipPlayer
+                          url={vidUrl}
+                          title={`Xem trước video ${idx + 1}`}
+                          videoClassName="w-full max-h-52 object-contain bg-black"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVideoUrls((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[10px] font-bold flex items-center gap-1"
                         >
-                          {info.type === 'youtube' || info.type === 'drive' ? (
-                            <iframe
-                              src={info.embedUrl}
-                              title={`Xem trước video ${idx + 1}`}
-                              className="w-full aspect-video border-0"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                              allowFullScreen
-                            />
-                          ) : (
-                            <video
-                              src={info.embedUrl}
-                              controls
-                              playsInline
-                              preload="metadata"
-                              className="w-full max-h-52 object-contain bg-black"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setVideoUrls((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[10px] font-bold flex items-center gap-1"
-                          >
-                            <X className="w-3 h-3" /> Xóa clip
-                          </button>
-                        </div>
-                      );
-                    })}
+                          <X className="w-3 h-3" /> Xóa clip
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1355,7 +1339,9 @@ export const HappyCornerView: React.FC = () => {
                   >
                     <Video className="w-4 h-4 shrink-0" />
                     <span>
-                      {isUploadingEditVideo
+                      {isUploadingEditVideo && videoUploadProgress
+                        ? `Đang tải clip ${videoUploadProgress.current}/${videoUploadProgress.total} (${videoUploadProgress.percent}%)`
+                        : isUploadingEditVideo
                         ? 'Đang tải clip...'
                         : '+ Thêm clip từ Máy tính / ĐT'}
                     </span>
@@ -1384,44 +1370,38 @@ export const HappyCornerView: React.FC = () => {
                   </div>
                 </div>
 
+                {isUploadingEditVideo && videoUploadProgress && (
+                  <div className="w-full bg-purple-100 rounded-full h-2 overflow-hidden">
+                    <div
+                      className="bg-purple-600 h-full transition-all duration-200"
+                      style={{ width: `${Math.max(6, videoUploadProgress.percent)}%` }}
+                    />
+                  </div>
+                )}
+
                 {editVideoUrls.length > 0 && (
                   <div className="grid grid-cols-1 gap-2.5 pt-1">
-                    {editVideoUrls.map((vidUrl, idx) => {
-                      const info = getEmbedVideoInfo(vidUrl);
-                      return (
-                        <div
-                          key={idx}
-                          className="relative rounded-2xl overflow-hidden border border-purple-200 bg-black"
+                    {editVideoUrls.map((vidUrl, idx) => (
+                      <div
+                        key={idx}
+                        className="relative rounded-2xl overflow-hidden border border-purple-200 bg-black"
+                      >
+                        <VideoClipPlayer
+                          url={vidUrl}
+                          title={`Xem trước video ${idx + 1}`}
+                          videoClassName="w-full max-h-52 object-contain bg-black"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditVideoUrls((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[10px] font-bold flex items-center gap-1"
                         >
-                          {info.type === 'youtube' || info.type === 'drive' ? (
-                            <iframe
-                              src={info.embedUrl}
-                              title={`Xem trước video ${idx + 1}`}
-                              className="w-full aspect-video border-0"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                              allowFullScreen
-                            />
-                          ) : (
-                            <video
-                              src={info.embedUrl}
-                              controls
-                              playsInline
-                              preload="metadata"
-                              className="w-full max-h-52 object-contain bg-black"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditVideoUrls((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[10px] font-bold flex items-center gap-1"
-                          >
-                            <X className="w-3 h-3" /> Xóa clip
-                          </button>
-                        </div>
-                      );
-                    })}
+                          <X className="w-3 h-3" /> Xóa clip
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

@@ -1,4 +1,5 @@
 import { uploadImageToCloudMedia } from '../services/cloudMediaService';
+import { resolveApiEndpoint } from './aiClient';
 
 /**
  * Utility for client-side image compression and resizing so photos uploaded
@@ -132,7 +133,7 @@ export async function uploadImageFileToServer(
 
   // 2. Secondary fallback: Server media upload
   try {
-    const response = await fetch('/api/media/upload-image', {
+    const response = await fetch(resolveApiEndpoint('/api/media/upload-image'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -194,12 +195,47 @@ export async function compressMultipleImageFiles(
 }
 
 /**
+ * Compress multiple image files strictly on the client into crisp `data:image/jpeg;base64,...`
+ * data URLs WITHOUT uploading to Cloud Firestore (`fsmedia://`).
+ * Use this for temporary browser previews and AI Vision OCR payloads (e.g. Timetable OCR).
+ */
+export async function compressMultipleImageFilesToDataUrls(
+  files: FileList | File[],
+  maxDimension: number = 1600,
+  quality: number = 0.85,
+  onProgress?: (completed: number, total: number) => void
+): Promise<string[]> {
+  const fileArray = Array.from(files || []);
+  if (fileArray.length === 0) return [];
+
+  const results: string[] = [];
+  for (let i = 0; i < fileArray.length; i++) {
+    const file = fileArray[i];
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, maxDimension, quality);
+      if (dataUrl && dataUrl.startsWith('data:')) {
+        results.push(dataUrl);
+      }
+    } catch (err) {
+      console.warn('Error compressing image file to data URL:', err);
+    } finally {
+      if (onProgress) {
+        onProgress(i + 1, fileArray.length);
+      }
+    }
+  }
+  return results;
+}
+
+/**
  * Upload a single video clip from phone or computer to the backend media server
- * and return its streamable URL (/api/media/videos/...).
+ * using raw binary streaming (avoids 33% base64 memory spike on mobile browsers)
+ * with live upload progress callback. Falls back to a clear Vietnamese error on static hosts.
  */
 export async function uploadVideoFileToServer(
   file: File,
-  maxSizeMB: number = 35
+  maxSizeMB: number = 35,
+  onProgress?: (percent: number) => void
 ): Promise<string> {
   const hasVideoExt = /\.(mp4|mov|webm|m4v|ogg|ogv|3gp|avi|mkv)$/i.test(file.name || '');
   if (!file.type.startsWith('video/') && !hasVideoExt) {
@@ -208,49 +244,83 @@ export async function uploadVideoFileToServer(
 
   const maxBytes = maxSizeMB * 1024 * 1024;
   if (file.size > maxBytes) {
-    throw new Error(`Dung lượng clip vượt quá giới hạn ${maxSizeMB}MB. Vui lòng chọn clip ngắn hơn hoặc dán link video.`);
+    const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+    throw new Error(
+      `Dung lượng clip (${sizeMB}MB) vượt quá giới hạn ${maxSizeMB}MB. Vui lòng chọn clip ngắn hơn hoặc dán link YouTube / Google Drive.`
+    );
   }
 
-  const base64Data = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Không thể đọc file video từ thiết bị.'));
-    reader.onload = (ev) => {
-      const result = ev.target?.result as string;
-      if (!result) {
-        reject(new Error('Dữ liệu video trống.'));
+  const endpoint = resolveApiEndpoint('/api/media/upload-video');
+  const mimeType = file.type && file.type.startsWith('video/') ? file.type : 'video/mp4';
+
+  const result = await new Promise<{ url: string }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', endpoint, true);
+    xhr.setRequestHeader('Content-Type', mimeType);
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'clip.mp4'));
+    xhr.setRequestHeader('X-File-Mime', mimeType);
+    xhr.timeout = 180000;
+
+    if (xhr.upload && onProgress) {
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+    }
+
+    xhr.onerror = () => {
+      reject(new Error('Lỗi kết nối mạng khi tải video clip lên máy chủ. Vui lòng thử lại hoặc dán link YouTube / Drive.'));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error('Hết thời gian tải video lên (mạng chậm hoặc clip quá nặng). Vui lòng thử clip nhỏ hơn hoặc dán link YouTube / Drive.'));
+    };
+
+    xhr.onload = () => {
+      const rawText = xhr.responseText || '';
+      let data: any = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (data?.url && typeof data.url === 'string') {
+          if (onProgress) onProgress(100);
+          resolve({ url: data.url });
+          return;
+        }
+        reject(new Error('Máy chủ không trả về đường dẫn video hợp lệ.'));
         return;
       }
-      resolve(result);
+
+      if (xhr.status === 405 || xhr.status === 404) {
+        reject(
+          new Error(
+            `Trang web tĩnh hiện tại (như GitHub Pages) không hỗ trợ tải tệp video trực tiếp lên máy chủ (HTTP ${xhr.status}). Vui lòng mở bản AI Studio / Cloud Run để tải clip trực tiếp, hoặc dán link YouTube / Google Drive.`
+          )
+        );
+        return;
+      }
+
+      if (xhr.status === 413) {
+        reject(
+          new Error(
+            `Dung lượng clip vượt quá giới hạn máy chủ cho phép (${maxSizeMB}MB). Vui lòng chọn clip ngắn hơn hoặc dán link YouTube / Google Drive.`
+          )
+        );
+        return;
+      }
+
+      reject(new Error(data?.error || `Không thể tải video clip lên máy chủ (HTTP ${xhr.status}).`));
     };
-    reader.readAsDataURL(file);
+
+    xhr.send(file);
   });
 
-  const response = await fetch('/api/media/upload-video', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fileName: file.name || 'clip.mp4',
-      mimeType: file.type || 'video/mp4',
-      base64Data,
-    }),
-  });
-
-  if (!response.ok) {
-    let errMsg = 'Không thể tải video lên máy chủ.';
-    try {
-      const errData = await response.json();
-      if (errData?.error) errMsg = errData.error;
-    } catch {
-      // ignore
-    }
-    throw new Error(errMsg);
-  }
-
-  const data = await response.json();
-  if (!data?.url) {
-    throw new Error('Máy chủ không trả về đường dẫn video.');
-  }
-  return data.url;
+  return result.url;
 }
 
 /**
@@ -258,13 +328,22 @@ export async function uploadVideoFileToServer(
  */
 export async function uploadMultipleVideoFiles(
   files: FileList | File[],
-  maxSizeMB: number = 35
+  maxSizeMB: number = 35,
+  onProgress?: (info: { current: number; total: number; percent: number; fileName: string }) => void
 ): Promise<string[]> {
   const fileArray = Array.from(files || []);
   if (fileArray.length === 0) return [];
   const uploadedUrls: string[] = [];
-  for (const file of fileArray) {
-    const url = await uploadVideoFileToServer(file, maxSizeMB);
+  for (let i = 0; i < fileArray.length; i++) {
+    const file = fileArray[i];
+    if (onProgress) {
+      onProgress({ current: i + 1, total: fileArray.length, percent: 0, fileName: file.name || `Clip ${i + 1}` });
+    }
+    const url = await uploadVideoFileToServer(file, maxSizeMB, (percent) => {
+      if (onProgress) {
+        onProgress({ current: i + 1, total: fileArray.length, percent, fileName: file.name || `Clip ${i + 1}` });
+      }
+    });
     if (url) uploadedUrls.push(url);
   }
   return uploadedUrls;
@@ -272,6 +351,7 @@ export async function uploadMultipleVideoFiles(
 
 /**
  * Parses a video URL to support direct HTML5 <video> playback as well as YouTube and Google Drive embeds.
+ * Automatically resolves `/api/media/...` paths against `VITE_API_BASE_URL` when configured.
  */
 export function getEmbedVideoInfo(rawUrl: string): {
   type: 'youtube' | 'drive' | 'direct';
@@ -281,7 +361,7 @@ export function getEmbedVideoInfo(rawUrl: string): {
   const url = (rawUrl || '').trim();
   // YouTube watch / youtu.be / shorts / embed
   const ytMatch = url.match(
-    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
   );
   if (ytMatch && ytMatch[1]) {
     return {
@@ -292,7 +372,7 @@ export function getEmbedVideoInfo(rawUrl: string): {
   }
 
   // Google Drive file preview
-  const driveMatch = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  const driveMatch = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([a-zA-Z0-9_-]+)/);
   if (driveMatch && driveMatch[1]) {
     return {
       type: 'drive',
@@ -301,10 +381,12 @@ export function getEmbedVideoInfo(rawUrl: string): {
     };
   }
 
+  const resolvedDirectUrl = url.startsWith('/api/') ? resolveApiEndpoint(url) : url;
+
   return {
     type: 'direct',
-    embedUrl: url,
-    originalUrl: url,
+    embedUrl: resolvedDirectUrl,
+    originalUrl: resolvedDirectUrl,
   };
 }
 

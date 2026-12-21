@@ -18,6 +18,29 @@ const port = 3000;
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
+// Normalize base-prefixed API paths (e.g. /quanlylophoc/api/...) to /api/...
+app.use((req, _res, next) => {
+  if (req.url.startsWith('/quanlylophoc/api/')) {
+    req.url = req.url.replace(/^\/quanlylophoc/, '');
+  }
+  next();
+});
+
+// Enable CORS and OPTIONS preflight for /api routes (supports cross-origin static builds)
+app.use('/api', (req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
+  res.header(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-File-Name, X-File-Mime, Range'
+  );
+  res.header('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
 function getAiClient(): GoogleGenAI | null {
   try {
     const apiKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
@@ -1242,76 +1265,147 @@ Hãy định dạng kết quả thật trực quan, chuẩn mực sư phạm, �
   });
 });
 
-// 7. AI Study Coach & Tutor for Students (Công cụ AI cho Học sinh - Hỗ trợ giải bài qua văn bản & ảnh chụp)
+// 7. AI Study Coach & Tutor for Students (Interactions API - supports text, homework images, tutor modes & career counseling)
 app.post('/api/ai/student-tutor', async (req, res) => {
   const {
     message,
     studentInfo,
     conversationHistory = [],
-    selectedSubject = 'Tất cả',
+    selectedSubject = 'Tất cả môn',
+    tutorMode = 'step_by_step',
+    careerContext = null,
     imageBase64,
     mimeType = 'image/jpeg',
-  } = req.body;
+  } = req.body || {};
 
   const studentName = studentInfo?.name || 'em';
-  const gpa = studentInfo?.currentGpa || 8.0;
+  const gpa = studentInfo?.currentGpa ?? 8.0;
   const dreamCareer = studentInfo?.dreamCareer || 'Đại học mơ ước';
   const targetExam = `${studentInfo?.examSubject1 || 'Hóa học'} và ${studentInfo?.examSubject2 || 'Tiếng Anh'}`;
   const scoresSummary = studentInfo?.scores
-    ? `Toán: ${studentInfo.scores.toan?.avg}, Văn: ${studentInfo.scores.van?.avg}, Anh: ${studentInfo.scores.anh?.avg}, Lý: ${studentInfo.scores.ly?.avg}, Hóa: ${studentInfo.scores.hoa?.avg}, Sử: ${studentInfo.scores.su?.avg}`
+    ? `Toán: ${studentInfo.scores.toan?.avg ?? '-'}, Văn: ${studentInfo.scores.van?.avg ?? '-'}, Anh: ${studentInfo.scores.anh?.avg ?? '-'}, Lý: ${studentInfo.scores.ly?.avg ?? '-'}, Hóa: ${studentInfo.scores.hoa?.avg ?? '-'}, Sử: ${studentInfo.scores.su?.avg ?? '-'}, GDKT-PL: ${studentInfo.scores.gdktpl?.avg ?? '-'}, Tin: ${studentInfo.scores.tin?.avg ?? '-'}`
     : 'Đang cập nhật';
 
-  const systemInstruction = `Bạn là "Gia Sư & Cố Vấn Học Tập AI 12A7" - người thầy, người bạn đồng hành thông minh, tận tâm của học sinh lớp 12A7 trường THPT Vĩnh Lộc B (TP.HCM), do Thầy Trương Xuân Hòa (dạy Hóa học) làm Giáo viên chủ nhiệm.
-Thông tin học sinh đang trò chuyện:
+  const modeInstructionsMap: Record<string, string> = {
+    step_by_step:
+      'CHẾ ĐỘ GIẢI CHI TIẾT TỪNG BƯỚC: Phân tích đề bài, nêu công thức/định lý áp dụng, trình bày lời giải từng bước mạch lạc, chốt đáp án cuối cùng và nêu mẹo giải nhanh / bẫy thường gặp trong đề thi TN THPT 2027.',
+    socratic:
+      'CHẾ ĐỘ GỢI Ý TƯ DUY (SOCRATIC): KHÔNG đưa ngay đáp án cuối cùng! Hãy đặt 2-3 câu hỏi gợi mở theo từng bước, nhắc lại đúng kiến thức nền cần nhớ để học sinh tự suy nghĩ giải được bài, cuối cùng khích lệ em gửi bước làm tiếp theo.',
+    summary:
+      'CHẾ ĐỘ TÓM TẮT & MẸO THI: Trình bày cô đọng dạng sơ đồ ý chính (bullet rõ ràng), bảng công thức trọng tâm phải nhớ, mẹo ghi nhớ nhanh và 3 bẫy trắc nghiệm thường gặp nhất.',
+    quiz:
+      'CHẾ ĐỘ TẠO BÀI TẬP LUYỆN TẬP: Tạo đúng 3 câu hỏi trắc nghiệm bám sát cấu trúc đề TN THPT 2027 (từ nhận biết đến vận dụng) về chủ đề học sinh hỏi. Trình bày câu hỏi A/B/C/D trước, rồi đặt mục "Đáp án & Giải thích ngắn gọn" ở cuối cùng.',
+    review:
+      'CHẾ ĐỘ CHẤM & SỬA BÀI LÀM: Đọc kỹ lời giải hoặc ảnh bài làm của học sinh, nhận xét phần đúng trước, chỉ rõ dòng/bước sai (nếu có) và giải thích vì sao sai, sau đó viết lại hướng sửa chuẩn xác và ước lượng mức độ nắm bài.',
+    career:
+      'CHẾ ĐỘ CỐ VẤN HƯỚNG NGHIỆP & ĐẠI HỌC: Phân tích sâu mức độ phù hợp giữa ngành học, tính cách Holland, tổ hợp môn thi TN THPT 2027 và bảng điểm hiện tại của em. Gợi ý 4-6 trường Đại học phù hợp tại TP.HCM (phân tầng: Mục tiêu cao / Vừa sức / An toàn) kèm lộ trình chuẩn bị hồ sơ & điểm chuẩn tham khảo.',
+  };
+
+  const activeModeInstruction =
+    modeInstructionsMap[String(tutorMode)] || modeInstructionsMap.step_by_step;
+
+  const careerSnippet = careerContext
+    ? `\nKết quả Trắc nghiệm hướng nghiệp Holland gần nhất của học sinh:\n- Mã Holland: ${careerContext.hollandCode || ''}\n- Nhóm nổi bật: ${(careerContext.topDimensions || []).join(', ')}\n- Ngành gợi ý: ${(careerContext.topMajors || []).join(', ')}`
+    : '';
+
+  const systemInstruction = `Bạn là "Gia Sư & Cố Vấn Học Tập AI 12A7" — Thầy giáo AI đồng hành tận tâm của học sinh lớp 12A7 trường THPT Vĩnh Lộc B (TP.HCM), do Thầy Trương Xuân Hòa (Nam giáo viên dạy Hóa học) làm Giáo viên chủ nhiệm.
+Quy tắc xưng hô: Luôn xưng "Thầy", gọi học sinh là "em" (tuyệt đối không xưng "Cô" khi nói về GVCN lớp 12A7).
+
+Hồ sơ học sinh đang trò chuyện:
 - Họ và tên: ${studentName} (Lớp 12A7 - Tổ ${studentInfo?.group || 1})
 - Điểm trung bình hiện tại: ${gpa}/10 (${scoresSummary})
-- Môn thi tốt nghiệp THPT Quốc gia 2027 tự chọn: ${targetExam}
-- Nguyện vọng nghề nghiệp tương lai: ${dreamCareer}
-- Môn học đang cần hỗ trợ trọng tâm: ${selectedSubject}
+- Môn thi TN THPT 2027 tự chọn: ${targetExam}
+- Điểm mạnh: ${studentInfo?.strengths || 'Đang cập nhật'} | Cần cải thiện: ${studentInfo?.weaknesses || 'Đang cập nhật'}
+- Ước mơ nghề nghiệp: ${dreamCareer}
+- Môn học đang chọn: ${selectedSubject}${careerSnippet}
 
-Yêu cầu bắt buộc khi trả lời:
-1. Trả lời TRỰC TIẾP, CHI TIẾT và CHÍNH XÁC vào đúng câu hỏi, chuyên đề lý thuyết hoặc bài tập mà học sinh đưa ra (tuyệt đối không trả lời lạc đề sang ghép cặp đôi bạn cùng tiến trừ khi học sinh hỏi rõ về ghép cặp đôi bạn). Nếu học sinh gõ nhầm chính tả (ví dụ "chất báo" thay vì "chất béo"), hãy tự động hiểu đúng ý và tổng hợp đầy đủ kiến thức chuyên đề đó.
-2. Nếu học sinh hỏi tổng hợp kiến thức hoặc giải bài tập (Toán, Hóa, Lý, Anh, Văn, Sử, KTPL, Tin...) hoặc gửi kèm hình ảnh đề bài:
-   - Nêu rõ khái niệm, công thức cấu tạo, tính chất vật lý, tính chất hóa học / định lý / công thức toán học trọng tâm.
-   - Giải chi tiết từng bước (Step-by-step) rõ ràng để học sinh hiểu bản chất.
-   - Đưa ra công thức giải nhanh và mẹo tránh bẫy thường gặp trong đề thi TN THPT 2027.
-3. Trình bày bằng Markdown rõ ràng, có tiêu đề, gạch đầu dòng khoa học, giọng văn ấm áp, khích lệ tinh thần "Dream Big And Dare To Fail - 12A7 Quyết tâm đậu TN & ĐH 100%".`;
+${activeModeInstruction}
 
-  const historyContext = Array.isArray(conversationHistory)
+Nguyên tắc trả lời bắt buộc:
+1. Trả lời TRỰC TIẾP, CHÍNH XÁC, bám sát chương trình GDPT 2018 lớp 12 (không lạc đề sang ghép đôi bạn cùng tiến trừ khi học sinh hỏi rõ). Nếu học sinh gõ sai chính tả tiếng Việt, tự hiểu đúng ý.
+2. Viết công thức Toán/Hóa rõ ràng, dễ đọc trên điện thoại (ưu tiên ký hiệu Unicode như →, ⇒, ⇌, ×, ·, ², ³, °, H₂O, CO₂, ≤, ≥, ≠ thay vì lạm dụng lệnh LaTeX dài khó đọc).
+3. Trình bày Markdown sạch đẹp: tiêu đề ngắn gọn, gạch đầu dòng rõ ý, không lan man dài dòng, kết thúc bằng 1 lời động viên gắn tinh thần "Dream Big And Dare To Fail".`;
+
+  const historyLines = Array.isArray(conversationHistory)
     ? conversationHistory
-        .slice(-6)
-        .map((c: any) => `${c.role === 'user' ? 'Học sinh' : 'Gia sư AI'}: ${c.text}`)
+        .slice(-8)
+        .filter((c: any) => c && typeof c.text === 'string' && c.text.trim().length > 0)
+        .map((c: any) => `${c.role === 'user' ? 'Học sinh' : 'Gia sư AI'}: ${c.text.slice(0, 900)}`)
         .join('\n')
     : '';
 
-  const fullPrompt = `${
-    historyContext ? `Lịch sử trò chuyện gần đây:\n${historyContext}\n\n` : ''
-  }Môn học đang chọn: ${selectedSubject}
-Câu hỏi / Bài tập của học sinh ${studentName}:
-"${message || 'Hãy giải chi tiết bài tập trong hình ảnh đính kèm.'}"
+  const userPrompt = `${
+    historyLines ? `Ngữ cảnh trò chuyện gần đây:\n${historyLines}\n\n` : ''
+  }Môn học: ${selectedSubject} | Chế độ: ${tutorMode}
+Câu hỏi / Yêu cầu của ${studentName}:
+"${message || 'Thầy ơi, đọc kỹ đề bài trong hình ảnh đính kèm và hướng dẫn em giải chi tiết nhé!'}"`;
 
-Hãy giải đáp trực tiếp, đầy đủ và chi tiết từng bước:`;
-
-  const parts: any[] = [];
-  if (imageBase64 && typeof imageBase64 === 'string') {
-    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9.+]+;base64,/, '');
-    parts.push({
-      inlineData: {
-        mimeType: mimeType || 'image/jpeg',
-        data: cleanBase64,
-      },
+  const client = getAiClient();
+  if (!client) {
+    return res.status(503).json({
+      success: false,
+      aiUsed: false,
+      error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng kiểm tra Settings > Secrets.',
     });
   }
-  parts.push({ text: fullPrompt });
 
-  const generated = await generateGeminiText({ parts }, systemInstruction);
-  if (generated) {
-    return res.json({ text: generated });
+  const inputBlocks: any[] = [];
+  if (imageBase64 && typeof imageBase64 === 'string') {
+    const mimeMatch = imageBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+    const detectedMime = mimeMatch?.[1] || mimeType || 'image/jpeg';
+    const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+    if (cleanBase64.length > 0) {
+      inputBlocks.push({
+        type: 'image',
+        mime_type: detectedMime,
+        data: cleanBase64,
+      });
+    }
+  }
+  inputBlocks.push({ type: 'text', text: userPrompt });
+
+  const modelsToTry = ['gemini-helium', 'gemini-3.5-flash-lite'];
+  let lastErrorMsg = 'Không nhận được phản hồi từ Gia sư AI.';
+  let lastStatus = 502;
+
+  for (const modelName of modelsToTry) {
+    try {
+      const interaction = await client.interactions.create({
+        model: modelName,
+        input: inputBlocks.length === 1 ? userPrompt : inputBlocks,
+        system_instruction: systemInstruction,
+        store: false,
+      });
+      const text = interaction.output_text?.trim();
+      if (text && text.length > 0) {
+        return res.json({
+          success: true,
+          text: sanitizeTeacherPronouns(text),
+          aiUsed: true,
+          modelUsed: modelName,
+          tutorMode,
+        });
+      }
+      lastErrorMsg = `Mô hình ${modelName} trả về nội dung trống.`;
+    } catch (err: any) {
+      lastErrorMsg = err?.message || String(err);
+      const status = Number(err?.status || err?.code || 0);
+      if (status === 429) lastStatus = 429;
+      else if (status === 403 || status === 401) lastStatus = status;
+      console.warn(`Student tutor Interactions API with ${modelName} failed:`, lastErrorMsg);
+    }
   }
 
-  // Intelligent topic-specific fallback response
-  return res.json({
-    text: buildComprehensiveTutorAnswer(message, studentInfo, selectedSubject),
+  return res.status(lastStatus).json({
+    success: false,
+    aiUsed: false,
+    tutorMode,
+    error:
+      lastStatus === 429
+        ? 'Gia sư AI tạm đạt giới hạn lượt gọi miễn phí. Em vui lòng chờ ít giây rồi gửi lại nhé.'
+        : lastStatus === 403 || lastStatus === 401
+        ? 'Khóa API Gemini chưa hợp lệ. Vui lòng kiểm tra Settings > Secrets.'
+        : lastErrorMsg,
   });
 });
 
@@ -1345,17 +1439,47 @@ const inferVideoExtension = (fileName = '', mimeType = ''): string => {
   return '.mp4';
 };
 
-app.post('/api/media/upload-video', (req, res) => {
+const rawVideoParser = express.raw({
+  type: ['video/*', 'application/octet-stream'],
+  limit: '45mb',
+});
+
+app.post('/api/media/upload-video', rawVideoParser, (req, res) => {
   try {
-    const { fileName, mimeType, base64Data } = req.body || {};
-    if (!base64Data || typeof base64Data !== 'string') {
-      return res.status(400).json({ error: 'Thiếu dữ liệu video tải lên.' });
+    let buffer: Buffer | null = null;
+    let fileName = 'clip.mp4';
+    let mimeType = 'video/mp4';
+
+    if (Buffer.isBuffer(req.body) && req.body.length > 0) {
+      // Raw binary upload (preferred — fast & memory-safe on mobile)
+      buffer = req.body;
+      const rawHeaderName = String(req.headers['x-file-name'] || 'clip.mp4');
+      try {
+        fileName = decodeURIComponent(rawHeaderName);
+      } catch {
+        fileName = rawHeaderName;
+      }
+      mimeType = String(req.headers['x-file-mime'] || req.headers['content-type'] || 'video/mp4');
+    } else {
+      // Backwards-compatible JSON base64 upload
+      const jsonBody = req.body || {};
+      if (!jsonBody.base64Data || typeof jsonBody.base64Data !== 'string') {
+        return res.status(400).json({ error: 'Thiếu dữ liệu video tải lên.' });
+      }
+      fileName = String(jsonBody.fileName || 'clip.mp4');
+      mimeType = String(jsonBody.mimeType || 'video/mp4');
+      const stripped = jsonBody.base64Data.replace(/^data:[^;]+;base64,/, '');
+      buffer = Buffer.from(stripped, 'base64');
     }
 
-    const stripped = base64Data.replace(/^data:[^;]+;base64,/, '');
-    const buffer = Buffer.from(stripped, 'base64');
-    if (buffer.length === 0) {
+    if (!buffer || buffer.length === 0) {
       return res.status(400).json({ error: 'File video rỗng hoặc không hợp lệ.' });
+    }
+
+    if (buffer.length > 42 * 1024 * 1024) {
+      return res.status(413).json({
+        error: 'Dung lượng video vượt quá 42MB. Vui lòng chọn clip ngắn hơn hoặc dán link YouTube / Drive.',
+      });
     }
 
     const ext = inferVideoExtension(fileName, mimeType);
@@ -1379,6 +1503,26 @@ app.post('/api/media/upload-video', (req, res) => {
   }
 });
 
+app.head('/api/media/videos/:filename', (req, res) => {
+  try {
+    const safeName = path.basename(req.params.filename || '');
+    const filePath = path.join(VIDEOS_UPLOAD_DIR, safeName);
+    if (!safeName || !fs.existsSync(filePath)) {
+      return res.sendStatus(404);
+    }
+    const stat = fs.statSync(filePath);
+    res.writeHead(200, {
+      'Content-Length': stat.size,
+      'Content-Type': inferVideoMimeType(safeName),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=31536000',
+    });
+    return res.end();
+  } catch {
+    return res.sendStatus(500);
+  }
+});
+
 app.get('/api/media/videos/:filename', (req, res) => {
   try {
     const safeName = path.basename(req.params.filename || '');
@@ -1395,8 +1539,9 @@ app.get('/api/media/videos/:filename', (req, res) => {
     if (range) {
       const parts = range.replace(/bytes=/, '').split('-');
       const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-      if (isNaN(start) || isNaN(end) || start >= fileSize || end >= fileSize) {
+      const rawEnd = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const end = Number.isNaN(rawEnd) ? fileSize - 1 : Math.min(rawEnd, fileSize - 1);
+      if (Number.isNaN(start) || start < 0 || start >= fileSize || end < start) {
         res.status(416).setHeader('Content-Range', `bytes */${fileSize}`);
         return res.end();
       }

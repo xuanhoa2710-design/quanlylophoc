@@ -4,18 +4,29 @@ import {
   isCloudMediaUrl,
   resolveCloudMediaUrl,
 } from '../services/cloudMediaService';
+import { resolveApiEndpoint } from '../utils/aiClient';
 
 interface CloudImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   src?: string;
 }
+
+const normalizeDisplaySrc = (src?: string | null): string | null => {
+  if (!src) return null;
+  if (src.startsWith('/api/')) return resolveApiEndpoint(src);
+  return src;
+};
 
 /**
  * Drop-in replacement for <img> that transparently resolves `fsmedia://...`
  * permanent Cloud Firestore media references while rendering regular URLs immediately.
  */
 export const CloudImage: React.FC<CloudImageProps> = ({ src, alt = '', className = '', ...rest }) => {
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => getCachedCloudMediaSync(src));
-  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(src && isCloudMediaUrl(src) && !getCachedCloudMediaSync(src)));
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
+    normalizeDisplaySrc(getCachedCloudMediaSync(src))
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(() =>
+    Boolean(src && isCloudMediaUrl(src) && !getCachedCloudMediaSync(src))
+  );
   const [hasError, setHasError] = useState<boolean>(false);
 
   useEffect(() => {
@@ -29,7 +40,7 @@ export const CloudImage: React.FC<CloudImageProps> = ({ src, alt = '', className
     }
 
     if (!isCloudMediaUrl(src)) {
-      setResolvedSrc(src);
+      setResolvedSrc(normalizeDisplaySrc(src));
       setIsLoading(false);
       return;
     }

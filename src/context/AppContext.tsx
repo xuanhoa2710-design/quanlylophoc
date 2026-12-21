@@ -360,11 +360,16 @@ interface AppContextType {
   sendEvaluationToParent: (id: string, parentNote?: string) => void;
   replyToEvaluationByParent: (id: string, replyText: string) => void;
 
-  // Announcements (GVCN có thể thêm, sửa, xóa)
+  // Announcements (GVCN & Ban cán sự có thể thêm, sửa, xóa)
   announcements: Announcement[];
-  addAnnouncement: (announcement: Omit<Announcement, 'id' | 'createdAt'>) => void;
-  updateAnnouncement: (id: string, updatedData: Partial<Announcement>) => void;
-  deleteAnnouncement: (id: string) => void;
+  addAnnouncement: (
+    announcement: Omit<Announcement, 'id' | 'createdAt'>
+  ) => Promise<{ savedToCloud: boolean; error?: string }>;
+  updateAnnouncement: (
+    id: string,
+    updatedData: Partial<Announcement>
+  ) => Promise<{ savedToCloud: boolean; error?: string }>;
+  deleteAnnouncement: (id: string) => Promise<{ savedToCloud: boolean; error?: string }>;
 
   // Chat & Appointments
   messages: Record<string, ChatMessage[]>;
@@ -2339,10 +2344,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return false;
   };
 
-  const addAnnouncement = (annData: Omit<Announcement, 'id' | 'createdAt'>) => {
+  const addAnnouncement = async (
+    annData: Omit<Announcement, 'id' | 'createdAt'>
+  ): Promise<{ savedToCloud: boolean; error?: string }> => {
     if (!isCurrentUserAllowedToManageAnnouncements()) {
       console.warn('Permission denied: Only GVCN and Ban cán sự lớp can post announcements.');
-      return;
+      return { savedToCloud: false, error: 'Chỉ GVCN và Ban cán sự lớp mới có quyền đăng thông báo.' };
     }
     const newAnn: Announcement = {
       ...annData,
@@ -2352,24 +2359,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextAnnouncements = [newAnn, ...announcements];
     setAnnouncements(nextAnnouncements);
     safeSetLocal(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(nextAnnouncements));
-    void flushActivitiesSectionNow({ announcements: nextAnnouncements });
+    return flushActivitiesSectionNow({ announcements: nextAnnouncements });
   };
 
-  const deleteAnnouncement = (id: string) => {
+  const deleteAnnouncement = async (
+    id: string
+  ): Promise<{ savedToCloud: boolean; error?: string }> => {
     if (!isCurrentUserAllowedToManageAnnouncements()) {
       console.warn('Permission denied: Only GVCN and Ban cán sự lớp can delete announcements.');
-      return;
+      return { savedToCloud: false, error: 'Chỉ GVCN và Ban cán sự lớp mới có quyền xóa thông báo.' };
     }
     const nextAnnouncements = announcements.filter((a) => a.id !== id);
     setAnnouncements(nextAnnouncements);
     safeSetLocal(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(nextAnnouncements));
-    void flushActivitiesSectionNow({ announcements: nextAnnouncements });
+    return flushActivitiesSectionNow({ announcements: nextAnnouncements });
   };
 
-  const updateAnnouncement = (id: string, updatedData: Partial<Announcement>) => {
+  const updateAnnouncement = async (
+    id: string,
+    updatedData: Partial<Announcement>
+  ): Promise<{ savedToCloud: boolean; error?: string }> => {
     if (!isCurrentUserAllowedToManageAnnouncements()) {
       console.warn('Permission denied: Only GVCN and Ban cán sự lớp can edit announcements.');
-      return;
+      return { savedToCloud: false, error: 'Chỉ GVCN và Ban cán sự lớp mới có quyền chỉnh sửa thông báo.' };
     }
     const nextAnnouncements = announcements.map((a) =>
       a.id === id
@@ -2382,7 +2394,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     setAnnouncements(nextAnnouncements);
     safeSetLocal(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(nextAnnouncements));
-    void flushActivitiesSectionNow({ announcements: nextAnnouncements });
+    return flushActivitiesSectionNow({ announcements: nextAnnouncements });
   };
 
   // Chat messages

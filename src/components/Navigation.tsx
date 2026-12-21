@@ -18,6 +18,7 @@ import {
   Sparkles,
   Grid,
   X,
+  Compass,
 } from 'lucide-react';
 
 interface NavigationProps {
@@ -143,6 +144,14 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
       shortLabel: 'Góc Hạnh Phúc',
       icon: HeartHandshake,
       roles: ['teacher', 'student'],
+      highlight: true,
+    },
+    {
+      id: 'career_quiz',
+      label: 'Trắc nghiệm ngành nghề',
+      shortLabel: 'Chọn ngành',
+      icon: Compass,
+      roles: ['student', 'teacher'],
       highlight: true,
     },
     {

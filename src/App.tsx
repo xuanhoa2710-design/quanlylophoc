@@ -13,7 +13,8 @@ import { LeaderboardView } from './components/LeaderboardView';
 import { AnnouncementsView } from './components/AnnouncementsView';
 import { HappyCornerView } from './components/HappyCornerView';
 import { AIAssistantView } from './components/AIAssistantView';
-import { StudentAITutorView } from './components/StudentAITutorView';
+import { StudentAITutorView, TutorCareerContext } from './components/StudentAITutorView';
+import { CareerQuizView } from './components/CareerQuizView';
 import { TimetableView } from './components/TimetableView';
 import { DutyScheduleView } from './components/DutyScheduleView';
 import { StudentProfileView } from './components/StudentProfileView';
@@ -25,12 +26,17 @@ import { School } from 'lucide-react';
 
 const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('overview');
+  const [pendingTutorPrompt, setPendingTutorPrompt] = useState<{
+    text: string;
+    careerContext?: TutorCareerContext;
+    nonce: number;
+  } | null>(null);
   const { role, isTeacherAuthenticated, verifiedParentStudentId, appConfig, viewDeviceMode, uiDensity } = useApp();
 
   useEffect(() => {
     if (
       role === 'parent' &&
-      ['happy_corner', 'student_ai', 'duty_schedule', 'profile', 'students', 'ai_assistant', 'grades', 'leaderboard'].includes(activeTab)
+      ['happy_corner', 'student_ai', 'career_quiz', 'duty_schedule', 'profile', 'students', 'ai_assistant', 'grades', 'leaderboard'].includes(activeTab)
     ) {
       setActiveTab('overview');
     } else if (role === 'student' && ['students', 'ai_assistant', 'grades'].includes(activeTab)) {
@@ -182,6 +188,24 @@ const AppContent: React.FC = () => {
           )
         )}
 
+        {/* Trắc nghiệm lựa chọn ngành nghề phù hợp (Holland RIASEC) */}
+        {activeTab === 'career_quiz' && (
+          role === 'parent' ? (
+            <AccessGuard
+              requiredRole="student"
+              pageTitle="Trắc nghiệm ngành nghề"
+              onGoBack={() => setActiveTab('overview')}
+            />
+          ) : (
+            <CareerQuizView
+              onAskTutorWithPrompt={(prompt, careerContext) => {
+                setPendingTutorPrompt({ text: prompt, careerContext, nonce: Date.now() });
+                setActiveTab('student_ai');
+              }}
+            />
+          )
+        )}
+
         {/* Công cụ AI cho Học sinh & GVCN: Gia Sư & Cố Vấn Học Tập AI 12A7 */}
         {activeTab === 'student_ai' && (
           role === 'parent' ? (
@@ -191,7 +215,11 @@ const AppContent: React.FC = () => {
               onGoBack={() => setActiveTab('overview')}
             />
           ) : (
-            <StudentAITutorView />
+            <StudentAITutorView
+              onOpenCareerQuiz={() => setActiveTab('career_quiz')}
+              pendingPrompt={pendingTutorPrompt}
+              onConsumePendingPrompt={() => setPendingTutorPrompt(null)}
+            />
           )
         )}
             </>
