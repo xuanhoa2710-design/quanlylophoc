@@ -48,7 +48,7 @@ export interface Student {
   avatar: string;
   group: number; // Tổ 1, 2, 3, 4
   classRole?: StudentCadreRole; // Vai trò: Lớp trưởng, Lớp phó học tập, Lớp phó kỉ luật, Bí thư, Lớp phó lao động, Tổ trưởng, Học sinh
-  pinCode?: string; // Mật khẩu / Mã PIN bảo vệ hồ sơ & lịch sử câu hỏi Gia sư AI
+  pinCode?: string; // Mật khẩu / Mã PIN bảo vệ hồ sơ cá nhân
   
   // Parents info
   parentFatherName: string;

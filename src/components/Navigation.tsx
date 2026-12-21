@@ -155,14 +155,6 @@ export const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab 
       highlight: true,
     },
     {
-      id: 'student_ai',
-      label: 'Gia Sư AI 12A7',
-      shortLabel: 'Gia Sư AI',
-      icon: Sparkles,
-      roles: ['student', 'teacher'],
-      isAi: true,
-    },
-    {
       id: 'ai_assistant',
       label: 'AI Trợ lý GVCN',
       shortLabel: 'Trợ lý GVCN',

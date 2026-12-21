@@ -119,7 +119,7 @@ export const StudentPasswordModal: React.FC<StudentPasswordModalProps> = ({
                 {hasExistingPin ? 'Đổi mật khẩu bảo vệ cá nhân' : 'Cài đặt mật khẩu bảo vệ cá nhân'}
               </h3>
               <p className="text-[11px] text-slate-500">
-                Khóa hồ sơ và lịch sử hỏi đáp Gia sư AI
+                Khóa bảo vệ thông tin hồ sơ cá nhân
               </p>
             </div>
           </div>
@@ -203,7 +203,7 @@ export const StudentPasswordModal: React.FC<StudentPasswordModalProps> = ({
             <ShieldCheck className="w-4 h-4 text-purple-600 shrink-0" />
             Quyền riêng tư học sinh 12A7:
           </div>
-          Khi đặt mật khẩu, các bạn học sinh khác sẽ không thể mở xem hồ sơ cá nhân (SĐT, gia đình, nguyện vọng) và các câu hỏi riêng tư bạn từng hỏi <strong>Gia Sư AI 12A7</strong>.
+          Khi đặt mật khẩu, các bạn học sinh khác sẽ không thể mở xem hồ sơ cá nhân (SĐT, gia đình, nguyện vọng) của bạn.
         </div>
 
         {/* Alerts */}

@@ -111,13 +111,11 @@ export const ROLE_PERMISSIONS: Record<Role, string[]> = {
     'announcements',
     'happy_corner',
     'ai_assistant',
-    'student_ai',
     'timetable',
     'duty_schedule',
   ],
   student: [
     'overview',
-    'student_ai',
     'timetable',
     'duty_schedule',
     'assignments',
@@ -284,7 +282,7 @@ interface AppContextType {
   uiDensity: UIDensityMode;
   setUiDensity: (density: UIDensityMode) => void;
 
-  // Student Privacy & PIN Lock (Bảo vệ thông tin hồ sơ & Gia sư AI)
+  // Student Privacy & PIN Lock (Bảo vệ thông tin hồ sơ)
   isStudentUnlocked: (studentId: string) => boolean;
   unlockStudent: (studentId: string, pin: string) => boolean;
   lockStudent: (studentId: string) => void;
@@ -1508,7 +1506,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       safeSetSession('a7_unlocked_students_v1', JSON.stringify(next));
       return next;
     });
-    return { success: true, message: 'Đã cài đặt mật khẩu bảo vệ hồ sơ & Gia sư AI thành công!' };
+    return { success: true, message: 'Đã cài đặt mật khẩu bảo vệ hồ sơ cá nhân thành công!' };
   };
 
   const removeStudentPin = (studentId: string, currentPin?: string) => {

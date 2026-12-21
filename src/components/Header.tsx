@@ -117,7 +117,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
         setActiveTab('overview');
       } else if (
         targetRole === 'parent' &&
-        ['happy_corner', 'student_ai', 'duty_schedule', 'profile', 'grades', 'leaderboard'].includes(activeTab)
+        ['happy_corner', 'career_quiz', 'duty_schedule', 'profile', 'grades', 'leaderboard'].includes(activeTab)
       ) {
         setActiveTab('overview');
       }

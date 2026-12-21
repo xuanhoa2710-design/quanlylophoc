@@ -27,7 +27,7 @@ interface StudentPrivacyGuardProps {
 export const StudentPrivacyGuard: React.FC<StudentPrivacyGuardProps> = ({
   student,
   title = 'Khu Vực Riêng Tư & Bảo Mật Cá Nhân',
-  subtitle = 'Thông tin hồ sơ và những vấn đề trao đổi với Gia sư AI đã được khóa bảo mật.',
+  subtitle = 'Thông tin hồ sơ cá nhân đã được khóa bảo mật.',
   onUnlocked,
 }) => {
   const {
@@ -194,7 +194,7 @@ export const StudentPrivacyGuard: React.FC<StudentPrivacyGuardProps> = ({
               type="submit"
               className="w-full max-w-xs mx-auto py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-sm shadow-md shadow-purple-600/30 transition-all flex items-center justify-center gap-2 active:scale-98"
             >
-              <Unlock className="w-4 h-4" /> Mở khóa hồ sơ & Gia sư AI
+              <Unlock className="w-4 h-4" /> Mở khóa hồ sơ cá nhân
             </button>
           </div>
         </form>

@@ -24,20 +24,11 @@ import {
   TrendingUp,
   BookmarkCheck,
   Target,
-  Bot,
 } from 'lucide-react';
-
-interface CareerQuizViewProps {
-  onAskTutorWithPrompt?: (prompt: string, careerContext?: {
-    hollandCode: string;
-    topDimensions: string[];
-    topMajors: string[];
-  }) => void;
-}
 
 const STORAGE_PREFIX = 'a7_career_quiz_';
 
-export const CareerQuizView: React.FC<CareerQuizViewProps> = ({ onAskTutorWithPrompt }) => {
+export const CareerQuizView: React.FC = () => {
   const { currentStudent, students, updateStudent, role } = useApp();
   const student = currentStudent || students?.[0];
   const studentId = student?.id || 'default';
@@ -142,21 +133,6 @@ export const CareerQuizView: React.FC<CareerQuizViewProps> = ({ onAskTutorWithPr
     if (!student) return;
     updateStudent({ ...student, dreamCareer: careerTitle });
     showToast(`Đã cập nhật nguyện vọng "${careerTitle}" vào hồ sơ của ${student.name}!`);
-  };
-
-  const handleConsultAITutor = () => {
-    if (!activeResult || !onAskTutorWithPrompt) return;
-    const topDimNames = activeResult.topDimensions.map(
-      (code) => `${code} - ${HOLLAND_DIMENSIONS[code].name}`
-    );
-    const topMajors = activeResult.matches.slice(0, 4).map((m) => m.cluster.title);
-    const prompt = `Thầy ơi, em vừa hoàn thành trắc nghiệm hướng nghiệp Holland và đạt mã **${activeResult.hollandCode}** (${topDimNames.join(', ')}). Các nhóm ngành phù hợp nhất là: ${topMajors.join(', ')}. Dựa vào bảng điểm lớp 12A7 hiện tại của em (${student?.currentGpa ?? 8.0}đ), thầy phân tích chi tiết giúp em nên chọn ngành nào, trường Đại học nào tại TP.HCM và lộ trình ôn thi tốt nghiệp 2027 phù hợp nhất nhé!`;
-
-    onAskTutorWithPrompt(prompt, {
-      hollandCode: activeResult.hollandCode,
-      topDimensions: topDimNames,
-      topMajors,
-    });
   };
 
   if (!student) return null;
@@ -429,17 +405,6 @@ export const CareerQuizView: React.FC<CareerQuizViewProps> = ({ onAskTutorWithPr
                   })}
                 </div>
               </div>
-
-              {onAskTutorWithPrompt && (
-                <button
-                  type="button"
-                  onClick={handleConsultAITutor}
-                  className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
-                >
-                  <Bot className="w-4 h-4 text-amber-300" />
-                  Tư vấn sâu cùng Gia Sư AI 12A7
-                </button>
-              )}
             </div>
 
             {/* 6-Dimension Bar Chart */}
@@ -614,26 +579,6 @@ export const CareerQuizView: React.FC<CareerQuizViewProps> = ({ onAskTutorWithPr
                       <BookmarkCheck className="w-3.5 h-3.5" />
                       Lưu vào nguyện vọng hồ sơ
                     </button>
-                    {onAskTutorWithPrompt && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onAskTutorWithPrompt(
-                            `Em đang quan tâm nhóm ngành "${match.cluster.title}" (${match.scorePercent}% phù hợp theo mã Holland ${activeResult.hollandCode}). Với ĐTB ${student.currentGpa}đ và tổ hợp thi ${student.examSubject1} - ${student.examSubject2}, thầy tư vấn giúp em nên chọn ngành cụ thể nào, trường nào ở TP.HCM và kế hoạch ôn tập để đậu nhé!`,
-                            {
-                              hollandCode: activeResult.hollandCode,
-                              topDimensions: activeResult.topDimensions.map(
-                                (c) => `${c} - ${HOLLAND_DIMENSIONS[c].name}`
-                              ),
-                              topMajors: [match.cluster.title],
-                            }
-                          )
-                        }
-                        className="py-2 px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Bot className="w-3.5 h-3.5" /> Hỏi Gia Sư AI
-                      </button>
-                    )}
                   </div>
                 </div>
               ))}

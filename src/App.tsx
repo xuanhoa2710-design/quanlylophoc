@@ -13,7 +13,6 @@ import { LeaderboardView } from './components/LeaderboardView';
 import { AnnouncementsView } from './components/AnnouncementsView';
 import { HappyCornerView } from './components/HappyCornerView';
 import { AIAssistantView } from './components/AIAssistantView';
-import { StudentAITutorView, TutorCareerContext } from './components/StudentAITutorView';
 import { CareerQuizView } from './components/CareerQuizView';
 import { TimetableView } from './components/TimetableView';
 import { DutyScheduleView } from './components/DutyScheduleView';
@@ -26,17 +25,12 @@ import { School } from 'lucide-react';
 
 const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('overview');
-  const [pendingTutorPrompt, setPendingTutorPrompt] = useState<{
-    text: string;
-    careerContext?: TutorCareerContext;
-    nonce: number;
-  } | null>(null);
   const { role, isTeacherAuthenticated, verifiedParentStudentId, appConfig, viewDeviceMode, uiDensity } = useApp();
 
   useEffect(() => {
     if (
       role === 'parent' &&
-      ['happy_corner', 'student_ai', 'career_quiz', 'duty_schedule', 'profile', 'students', 'ai_assistant', 'grades', 'leaderboard'].includes(activeTab)
+      ['happy_corner', 'career_quiz', 'duty_schedule', 'profile', 'students', 'ai_assistant', 'grades', 'leaderboard'].includes(activeTab)
     ) {
       setActiveTab('overview');
     } else if (role === 'student' && ['students', 'ai_assistant', 'grades'].includes(activeTab)) {
@@ -197,29 +191,7 @@ const AppContent: React.FC = () => {
               onGoBack={() => setActiveTab('overview')}
             />
           ) : (
-            <CareerQuizView
-              onAskTutorWithPrompt={(prompt, careerContext) => {
-                setPendingTutorPrompt({ text: prompt, careerContext, nonce: Date.now() });
-                setActiveTab('student_ai');
-              }}
-            />
-          )
-        )}
-
-        {/* Công cụ AI cho Học sinh & GVCN: Gia Sư & Cố Vấn Học Tập AI 12A7 */}
-        {activeTab === 'student_ai' && (
-          role === 'parent' ? (
-            <AccessGuard
-              requiredRole="student"
-              pageTitle="Gia Sư AI 12A7"
-              onGoBack={() => setActiveTab('overview')}
-            />
-          ) : (
-            <StudentAITutorView
-              onOpenCareerQuiz={() => setActiveTab('career_quiz')}
-              pendingPrompt={pendingTutorPrompt}
-              onConsumePendingPrompt={() => setPendingTutorPrompt(null)}
-            />
+            <CareerQuizView />
           )
         )}
             </>

@@ -189,12 +189,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
                     <FileSpreadsheet className="w-3.5 h-3.5 text-amber-300" /> Bảng điểm tổng hợp 10 môn
                   </button>
                   <button
-                    onClick={() => setActiveTab('student_ai')}
-                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Gia Sư AI 12A7
-                  </button>
-                  <button
                     onClick={() => setActiveTab('discipline')}
                     className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors flex items-center gap-1.5 shadow-xs"
                   >
@@ -245,12 +239,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
                 </>
               ) : role === 'student' ? (
                 <>
-                  <button
-                    onClick={() => setActiveTab('student_ai')}
-                    className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-500 via-pink-500 to-rose-500 hover:opacity-95 text-white text-xs font-black transition-all flex items-center gap-1.5 shadow-md shadow-purple-900/40 animate-pulse"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Gia Sư & Cố Vấn AI 12A7
-                  </button>
                   <button
                     onClick={() => setActiveTab('evaluations')}
                     className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 shadow-xs"
@@ -485,35 +473,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ setActiveTab }) => {
         </div>
       </div>
 
-      {/* AI Features & Teacher Grades Showcase Banner */}
-      {role !== 'parent' && (
-        <div className={`grid grid-cols-1 ${role === 'teacher' ? 'md:grid-cols-2' : ''} gap-4`}>
-          {/* Card 1: Gia Sư & Cố Vấn Học Tập AI 12A7 (Chỉ GVCN & Học sinh) */}
-          <div
-            onClick={() => setActiveTab('student_ai')}
-            className="relative overflow-hidden rounded-2xl p-5 bg-gradient-to-br from-purple-700 via-indigo-800 to-slate-900 text-white shadow-lg cursor-pointer hover:shadow-xl transition-all group border border-purple-500/30"
-          >
-            <div className="absolute top-0 right-0 -mt-6 -mr-6 w-36 h-36 rounded-full bg-pink-500/20 blur-2xl pointer-events-none group-hover:scale-125 transition-transform" />
-            <div className="relative z-10 flex items-start justify-between">
-              <div className="p-2.5 rounded-xl bg-white/15 backdrop-blur-md text-amber-300">
-                <Sparkles className="w-6 h-6 animate-pulse" />
-              </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-purple-500/40 text-purple-200 text-[10px] font-black uppercase tracking-wider border border-purple-400/30">
-                Công cụ AI Học Sinh
-              </span>
-            </div>
-            <div className="relative z-10 mt-3">
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2 group-hover:text-purple-200 transition-colors">
-                Gia Sư & Cố Vấn Học Tập AI 12A7
-                <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-              </h3>
-              <p className="text-xs text-purple-200/90 mt-1 line-clamp-2">
-                Hỏi đáp giải bài tập Toán - Lý - Hóa - Anh, xây dựng lộ trình ôn thi tốt nghiệp 2027 bứt phá 8+, tư vấn ngành/trường ĐH TP.HCM và ghép đôi bạn cùng tiến.
-              </p>
-            </div>
-          </div>
-
-          {/* Card 2: Nhập Bảng Điểm Tổng Hợp Tất Cả Các Môn (Chỉ GVCN) */}
+      {/* Teacher Grades Showcase Banner */}
+      {role === 'teacher' && (
+        <div className="grid grid-cols-1 gap-4">
+          {/* Nhập Bảng Điểm Tổng Hợp Tất Cả Các Môn (Chỉ GVCN) */}
           {role === 'teacher' && (
             <div
               onClick={() => setActiveTab('grades')}

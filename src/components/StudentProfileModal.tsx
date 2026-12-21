@@ -394,11 +394,11 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({ isOpen
                 <span>Mật khẩu bảo vệ cá nhân (Chống bạn khác xem trộm)</span>
               </div>
               <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-purple-200 text-purple-900 font-bold">
-                Bảo vệ Hồ sơ & Gia sư AI
+                Bảo vệ Hồ sơ cá nhân
               </span>
             </div>
             <p className="text-[11px] text-purple-800/80 mb-3 leading-relaxed">
-              Đặt mật khẩu hoặc mã PIN (tối thiểu 4 ký tự). Khi đặt, các bạn học sinh khác không thể mở xem thông tin cá nhân và những câu hỏi riêng tư bạn từng hỏi <strong>Gia Sư AI 12A7</strong>.
+              Đặt mật khẩu hoặc mã PIN (tối thiểu 4 ký tự). Khi đặt, các bạn học sinh khác không thể mở xem thông tin cá nhân của bạn.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
